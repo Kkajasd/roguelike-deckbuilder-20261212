@@ -1,121 +1,84 @@
-// cards.js — every card Wren can draft, as data. Effects are a small
-// vocabulary (dmg, block, burn, poison, draw...) that combat.js interprets,
-// and card text is generated from the same numbers so an upgraded card
-// always reads true. Four loose archetypes hide in the pool: burn, poison,
-// block-and-bash, and draw engines — a good run commits to one or two.
-
+// Card pool, starter deck and relics for Emberfall Ledger.
+// Card fields: cost, type, rarity, art (icon key), hue (art gradient),
+// text (with {n} placeholders filled from fx), fx = effect numbers,
+// target: 'enemy' | 'all' | 'self', exhaust, upgrade = changed fx/text.
 export const CARDS = {
-  // ---- starter deck ----
-  'ember-strike': { name: 'Ember Strike', cost: 1, type: 'attack', rarity: 'starter', target: 'enemy', art: 'flame', fx: { dmg: 6 }, up: { dmg: 9 } },
-  'ward-page': { name: 'Ward Page', cost: 1, type: 'skill', rarity: 'starter', target: 'self', art: 'shield', fx: { block: 5 }, up: { block: 8 } },
-  'catalogue': { name: 'Catalogue', cost: 1, type: 'skill', rarity: 'starter', target: 'self', art: 'book', fx: { draw: 2 }, up: { draw: 3 } },
-  'kindle-spark': { name: 'Kindle Spark', cost: 1, type: 'skill', rarity: 'starter', target: 'enemy', art: 'flame', fx: { burn: 2 }, up: { burn: 4 } },
-
+  // ---- starter ----
+  quill_strike:{name:'Quill Strike',cost:1,type:'ATTACK',rarity:'common',art:'quill',hue:24,target:'enemy',
+    text:'Deal <b>{dmg}</b> damage.',fx:{dmg:7},up:{fx:{dmg:10},text:'Deal <b>{dmg}</b> damage.'}},
+  ledger_guard:{name:'Ledger Guard',cost:1,type:'SKILL',rarity:'common',art:'shield',hue:205,target:'self',
+    text:'Gain <b>{block}</b> Block.',fx:{block:7},up:{fx:{block:11},text:'Gain <b>{block}</b> Block.'}},
+  kindling:{name:'Kindling Verse',cost:0,type:'SKILL',rarity:'common',art:'flame',hue:16,target:'self',exhaust:true,
+    text:'Gain <b>{energy}</b> Energy. Exhaust.',fx:{energy:1},up:{fx:{energy:2},text:'Gain <b>{energy}</b> Energy. Exhaust.'}},
   // ---- common ----
-  'cinder-lash': { name: 'Cinder Lash', cost: 1, type: 'attack', rarity: 'common', target: 'enemy', art: 'flame', fx: { dmg: 8 }, up: { dmg: 11 } },
-  'double-quill': { name: 'Double Quill', cost: 1, type: 'attack', rarity: 'common', target: 'enemy', art: 'quill', fx: { dmg: 4, hits: 2 }, up: { dmg: 6 } },
-  'margin-note': { name: 'Margin Note', cost: 0, type: 'skill', rarity: 'common', target: 'self', art: 'quill', fx: { draw: 1 }, up: { draw: 2 } },
-  'paper-shield': { name: 'Paper Shield', cost: 1, type: 'skill', rarity: 'common', target: 'self', art: 'shield', fx: { block: 8 }, up: { block: 11 } },
-  'soot-bomb': { name: 'Soot Bomb', cost: 1, type: 'attack', rarity: 'common', target: 'all', art: 'flame', fx: { dmg: 5, burn: 1 }, up: { dmg: 7, burn: 2 } },
-  'venom-ink': { name: 'Venom Ink', cost: 1, type: 'skill', rarity: 'common', target: 'enemy', art: 'drop', fx: { poison: 4 }, up: { poison: 7 } },
-  'trip-ledger': { name: 'Trip the Ledger', cost: 1, type: 'attack', rarity: 'common', target: 'enemy', art: 'book', fx: { dmg: 5, weak: 1 }, up: { dmg: 7, weak: 2 } },
-  'brace': { name: 'Brace the Stacks', cost: 2, type: 'skill', rarity: 'common', target: 'self', art: 'shield', fx: { block: 13 }, up: { block: 17 } },
-  'fan-flames': { name: 'Fan the Flames', cost: 1, type: 'skill', rarity: 'common', target: 'enemy', art: 'flame', fx: { burn: 3 }, up: { burn: 5 } },
-  'quick-index': { name: 'Quick Index', cost: 1, type: 'skill', rarity: 'common', target: 'self', art: 'eye', fx: { draw: 2 }, up: { draw: 2, cost: 0 } },
-  'mending-verse': { name: 'Mending Verse', cost: 1, type: 'skill', rarity: 'common', target: 'self', art: 'sun', fx: { heal: 7, exhaust: 1 }, up: { heal: 11 } },
-  'ash-dart': { name: 'Ash Dart', cost: 0, type: 'attack', rarity: 'common', target: 'enemy', art: 'quill', fx: { dmg: 3, burn: 1 }, up: { dmg: 5, burn: 2 } },
-
+  immolation:{name:'Immolation Verse',cost:2,type:'ATTACK',rarity:'common',art:'flame',hue:8,target:'enemy',
+    text:'Deal <b>{dmg}</b> damage. Apply <b>{burn}</b> Burn.',fx:{dmg:12,burn:2},up:{fx:{dmg:16,burn:3},text:'Deal <b>{dmg}</b> damage. Apply <b>{burn}</b> Burn.'}},
+  venom_ink:{name:'Venom Ink',cost:1,type:'SKILL',rarity:'common',art:'drop',hue:120,target:'enemy',
+    text:'Apply <b>{poison}</b> Poison.',fx:{poison:5},up:{fx:{poison:8},text:'Apply <b>{poison}</b> Poison.'}},
+  double_quill:{name:'Double Quill',cost:1,type:'ATTACK',rarity:'common',art:'quill',hue:36,target:'enemy',
+    text:'Deal <b>{dmg}</b> damage <b>{hits}</b> times.',fx:{dmg:5,hits:2},up:{fx:{dmg:7,hits:2},text:'Deal <b>{dmg}</b> damage <b>{hits}</b> times.'}},
+  glass_ward:{name:'Glass Ward',cost:1,type:'SKILL',rarity:'common',art:'shield',hue:190,target:'self',
+    text:'Gain <b>{block}</b> Block. Draw <b>{draw}</b> card.',fx:{block:6,draw:1},up:{fx:{block:9,draw:1},text:'Gain <b>{block}</b> Block. Draw <b>{draw}</b> card.'}},
+  margin_note:{name:'Margin Note',cost:0,type:'SKILL',rarity:'common',art:'eye',hue:265,target:'enemy',
+    text:'Apply <b>{vuln}</b> Vulnerable. Draw <b>{draw}</b> card.',fx:{vuln:2,draw:1},up:{fx:{vuln:3,draw:1},text:'Apply <b>{vuln}</b> Vulnerable. Draw <b>{draw}</b> card.'}},
+  cinder_sweep:{name:'Cinder Sweep',cost:1,type:'ATTACK',rarity:'common',art:'wave',hue:20,target:'all',
+    text:'Deal <b>{dmg}</b> damage to ALL enemies.',fx:{dmg:6},up:{fx:{dmg:9},text:'Deal <b>{dmg}</b> damage to ALL enemies.'}},
+  wax_seal:{name:'Wax Seal',cost:1,type:'SKILL',rarity:'common',art:'seal',hue:340,target:'self',
+    text:'Gain <b>{block}</b> Block and <b>{thorns}</b> Thorns.',fx:{block:5,thorns:3},up:{fx:{block:8,thorns:5},text:'Gain <b>{block}</b> Block and <b>{thorns}</b> Thorns.'}},
+  footnote:{name:'Footnote',cost:1,type:'SKILL',rarity:'common',art:'book',hue:45,target:'self',
+    text:'Draw <b>{draw}</b> cards.',fx:{draw:2},up:{fx:{draw:3},text:'Draw <b>{draw}</b> cards.'}},
   // ---- uncommon ----
-  'immolation-verse': { name: 'Immolation Verse', cost: 2, type: 'attack', rarity: 'uncommon', target: 'enemy', art: 'flame', fx: { dmg: 12, burn: 2 }, up: { dmg: 16, burn: 3 } },
-  'glass-ward': { name: 'Glass Ward', cost: 1, type: 'skill', rarity: 'uncommon', target: 'self', art: 'shield', fx: { block: 7, draw: 1 }, up: { block: 10, draw: 1 } },
-  'acid-margin': { name: 'Acid Margin', cost: 1, type: 'skill', rarity: 'uncommon', target: 'enemy', art: 'drop', fx: { poison: 6, vuln: 1 }, up: { poison: 9, vuln: 2 } },
-  'rallying-verse': { name: 'Rallying Verse', cost: 2, type: 'power', rarity: 'uncommon', target: 'self', art: 'bell', fx: { strength: 2 }, up: { strength: 3 } },
-  'thorn-binding': { name: 'Thorn Binding', cost: 1, type: 'power', rarity: 'uncommon', target: 'self', art: 'thorn', fx: { thorns: 3 }, up: { thorns: 5 } },
-  'second-draft': { name: 'Second Draft', cost: 1, type: 'skill', rarity: 'uncommon', target: 'self', art: 'book', fx: { draw: 3, exhaust: 1 }, up: { draw: 4 } },
-  'executioners-footnote': { name: "Executioner's Footnote", cost: 2, type: 'attack', rarity: 'uncommon', target: 'enemy', art: 'quill', fx: { dmg: 15 }, up: { dmg: 20 }, special: 'finisher' },
-  'ember-ward': { name: 'Ember Ward', cost: 1, type: 'skill', rarity: 'uncommon', target: 'enemy', art: 'shield', fx: { block: 6, burn: 2 }, up: { block: 9, burn: 3 } },
-  'siphon-ink': { name: 'Siphon Ink', cost: 1, type: 'attack', rarity: 'uncommon', target: 'enemy', art: 'drop', fx: { dmg: 7, heal: 4 }, up: { dmg: 10, heal: 6 } },
-  'bulwark-chapter': { name: 'Bulwark Chapter', cost: 2, type: 'skill', rarity: 'uncommon', target: 'self', art: 'shield', fx: { block: 10, dex: 1 }, up: { block: 14, dex: 1 } },
-  'weak-point-study': { name: 'Weak-Point Study', cost: 1, type: 'skill', rarity: 'uncommon', target: 'enemy', art: 'eye', fx: { vuln: 3, draw: 1 }, up: { vuln: 4, draw: 1 } },
-  'shield-slam': { name: 'Shield Slam', cost: 1, type: 'attack', rarity: 'uncommon', target: 'enemy', art: 'shield', fx: { dmg: 4 }, up: { dmg: 7 }, special: 'block-slam' },
-
+  phoenix_margin:{name:'Phoenix Margin',cost:2,type:'ATTACK',rarity:'uncommon',art:'sun',hue:30,target:'all',
+    text:'Deal <b>{dmg}</b> damage to ALL. Apply <b>{burn}</b> Burn. Draw <b>{draw}</b>.',fx:{dmg:10,burn:2,draw:1},
+    up:{fx:{dmg:14,burn:3,draw:1},text:'Deal <b>{dmg}</b> damage to ALL. Apply <b>{burn}</b> Burn. Draw <b>{draw}</b>.'}},
+  mirror_ward:{name:'Mirror Ward',cost:1,type:'SKILL',rarity:'uncommon',art:'eye',hue:280,target:'self',exhaust:true,
+    text:'Gain <b>{block}</b> Block. Exhaust.',fx:{block:13},up:{fx:{block:18},text:'Gain <b>{block}</b> Block. Exhaust.'}},
+  acid_margin:{name:'Acid Margin',cost:1,type:'SKILL',rarity:'uncommon',art:'drop',hue:95,target:'enemy',
+    text:'Apply <b>{poison}</b> Poison and <b>{vuln}</b> Vulnerable.',fx:{poison:4,vuln:1},up:{fx:{poison:6,vuln:2},text:'Apply <b>{poison}</b> Poison and <b>{vuln}</b> Vulnerable.'}},
+  dawn_chorus:{name:'Dawn Chorus',cost:2,type:'SKILL',rarity:'uncommon',art:'bell',hue:48,target:'self',
+    text:'Gain <b>{block}</b> Block, <b>{str}</b> Strength. Draw <b>{draw}</b>.',fx:{block:9,str:1,draw:1},
+    up:{fx:{block:12,str:2,draw:1},text:'Gain <b>{block}</b> Block, <b>{str}</b> Strength. Draw <b>{draw}</b>.'}},
+  ember_pact:{name:'Ember Pact',cost:0,type:'SKILL',rarity:'uncommon',art:'flame',hue:355,target:'self',exhaust:true,
+    text:'Lose <b>{self}</b> HP. Gain <b>{energy}</b> Energy, draw <b>{draw}</b>. Exhaust.',fx:{self:3,energy:2,draw:2},
+    up:{fx:{self:2,energy:2,draw:3},text:'Lose <b>{self}</b> HP. Gain <b>{energy}</b> Energy, draw <b>{draw}</b>. Exhaust.'}},
+  storm_pages:{name:'Storm of Pages',cost:2,type:'ATTACK',rarity:'uncommon',art:'wave',hue:200,target:'all',
+    text:'Deal <b>{dmg}</b> damage <b>{hits}</b> times to ALL enemies.',fx:{dmg:4,hits:3},up:{fx:{dmg:6,hits:3},text:'Deal <b>{dmg}</b> damage <b>{hits}</b> times to ALL enemies.'}},
+  iron_binding:{name:'Iron Binding',cost:2,type:'POWER',rarity:'uncommon',art:'shield',hue:220,target:'self',
+    text:'Gain <b>{dex}</b> Dexterity. Block cards give more.',fx:{dex:2},up:{fx:{dex:3},text:'Gain <b>{dex}</b> Dexterity. Block cards give more.'}},
+  red_ink:{name:'Red Ink',cost:1,type:'ATTACK',rarity:'uncommon',art:'drop',hue:0,target:'enemy',
+    text:'Deal <b>{dmg}</b> damage. If it kills, gain <b>{energy}</b> Energy.',fx:{dmg:9,energy:1},up:{fx:{dmg:13,energy:1},text:'Deal <b>{dmg}</b> damage. If it kills, gain <b>{energy}</b> Energy.'}},
   // ---- rare ----
-  'phoenix-margin': { name: 'Phoenix Margin', cost: 2, type: 'attack', rarity: 'rare', target: 'all', art: 'sun', fx: { dmg: 10, burn: 2, draw: 1 }, up: { dmg: 14, burn: 3, draw: 1 } },
-  'grand-catalogue': { name: 'Grand Catalogue', cost: 2, type: 'power', rarity: 'rare', target: 'self', art: 'book', fx: { drawPerTurn: 1 }, up: { drawPerTurn: 1, cost: 1 } },
-  'final-edition': { name: 'Final Edition', cost: 3, type: 'attack', rarity: 'rare', target: 'enemy', art: 'book', fx: { dmg: 26, exhaust: 1 }, up: { dmg: 34 } },
-  'living-ledger': { name: 'The Living Ledger', cost: 3, type: 'power', rarity: 'rare', target: 'self', art: 'eye', fx: { energyPerTurn: 1 }, up: { energyPerTurn: 1, cost: 2 } },
-  'venom-epic': { name: 'Venom Epic', cost: 2, type: 'skill', rarity: 'rare', target: 'all', art: 'drop', fx: { poison: 8 }, up: { poison: 12 } },
-  'mirror-ward': { name: 'Mirror Ward', cost: 1, type: 'skill', rarity: 'rare', target: 'self', art: 'eye', fx: { block: 12, exhaust: 1 }, up: { block: 16 } },
-  'kindling-heart': { name: 'Kindling Heart', cost: 0, type: 'skill', rarity: 'rare', target: 'self', art: 'flame', fx: { energy: 2, exhaust: 1 }, up: { energy: 3 } },
-  'storm-of-pages': { name: 'Storm of Pages', cost: 2, type: 'attack', rarity: 'rare', target: 'all', art: 'wave', fx: { dmg: 4, hits: 3 }, up: { dmg: 6 } },
-  'ash-revenant': { name: 'Ash Revenant', cost: 2, type: 'attack', rarity: 'rare', target: 'enemy', art: 'moon', fx: { dmg: 11 }, up: { dmg: 15 }, special: 'revenant' },
-  'dawn-chorus': { name: 'Dawn Chorus', cost: 2, type: 'skill', rarity: 'rare', target: 'self', art: 'bell', fx: { block: 9, strength: 1, draw: 1 }, up: { block: 12, strength: 2, draw: 1 } },
+  final_edition:{name:'Final Edition',cost:3,type:'ATTACK',rarity:'rare',art:'book',hue:12,target:'enemy',exhaust:true,
+    text:'Deal <b>{dmg}</b> damage. Exhaust.',fx:{dmg:34},up:{fx:{dmg:46},text:'Deal <b>{dmg}</b> damage. Exhaust.'}},
+  grand_catalogue:{name:'Grand Catalogue',cost:2,type:'POWER',rarity:'rare',art:'book',hue:270,target:'self',
+    text:'Draw <b>{draw}</b> extra card each turn.',fx:{drawPower:1},up:{cost:1,fx:{drawPower:1},text:'Draw <b>{draw}</b> extra card each turn.'}},
+  pyre_heart:{name:'Pyre Heart',cost:2,type:'POWER',rarity:'rare',art:'flame',hue:350,target:'self',
+    text:'At turn start, apply <b>{burn}</b> Burn to ALL enemies.',fx:{burnPower:2},up:{fx:{burnPower:3},text:'At turn start, apply <b>{burn}</b> Burn to ALL enemies.'}},
+  archivist_gaze:{name:"Archivist's Gaze",cost:1,type:'SKILL',rarity:'rare',art:'eye',hue:300,target:'all',
+    text:'Apply <b>{vuln}</b> Vulnerable and <b>{weak}</b> Weak to ALL.',fx:{vuln:2,weak:2},up:{fx:{vuln:3,weak:3},text:'Apply <b>{vuln}</b> Vulnerable and <b>{weak}</b> Weak to ALL.'}},
+  second_draft:{name:'Second Draft',cost:1,type:'SKILL',rarity:'rare',art:'quill',hue:160,target:'self',exhaust:true,
+    text:'Heal <b>{heal}</b> HP. Draw <b>{draw}</b> cards. Exhaust.',fx:{heal:8,draw:2},up:{fx:{heal:12,draw:3},text:'Heal <b>{heal}</b> HP. Draw <b>{draw}</b> cards. Exhaust.'}},
+  colophon:{name:'Colophon',cost:2,type:'ATTACK',rarity:'rare',art:'seal',hue:42,target:'enemy',
+    text:'Deal <b>{dmg}</b> damage. Gain Block equal to damage dealt.',fx:{dmg:14},up:{fx:{dmg:19},text:'Deal <b>{dmg}</b> damage. Gain Block equal to damage dealt.'}},
 };
-
-export const STARTER_DECK = [
-  'ember-strike', 'ember-strike', 'ember-strike', 'ember-strike',
-  'ward-page', 'ward-page', 'ward-page', 'ward-page',
-  'catalogue', 'kindle-spark',
-];
-
-export const DRAFT_POOL = Object.keys(CARDS).filter((id) => CARDS[id].rarity !== 'starter');
-
-// A card instance in a deck: { id, up } — up means upgraded at a rest site.
-export function cardDef(inst) {
-  const base = CARDS[inst.id];
-  if (!inst.up) return { ...base, fx: { ...base.fx }, upgraded: false };
-  const fx = { ...base.fx, ...base.up };
-  const cost = base.up.cost !== undefined ? base.up.cost : base.cost;
-  delete fx.cost;
-  return { ...base, cost, fx, upgraded: true };
-}
-
-// Card rules text, generated from the effect numbers (see header note).
-export function cardText(inst) {
-  const def = cardDef(inst);
-  const f = def.fx;
-  const parts = [];
-  const who = def.target === 'all' ? ' to ALL enemies' : '';
-  if (f.dmg) parts.push(`Deal <b>${f.dmg}</b> damage${f.hits > 1 ? ` <b>${f.hits}</b> times` : ''}${who}.`);
-  if (def.special === 'finisher') parts.push('Deal <b>8</b> more to a Vulnerable enemy.');
-  if (def.special === 'block-slam') parts.push('Damage also equals your Block.');
-  if (def.special === 'revenant') parts.push('If this kills, gain <b>2</b> Strength.');
-  if (f.block) parts.push(`Gain <b>${f.block}</b> Block.`);
-  if (f.burn) parts.push(`Apply <b>${f.burn}</b> Burn${who}.`);
-  if (f.poison) parts.push(`Apply <b>${f.poison}</b> Poison${who}.`);
-  if (f.vuln) parts.push(`Apply <b>${f.vuln}</b> Vulnerable${who}.`);
-  if (f.weak) parts.push(`Apply <b>${f.weak}</b> Weak${who}.`);
-  if (f.strength) parts.push(`Gain <b>${f.strength}</b> Strength.`);
-  if (f.dex) parts.push(`Gain <b>${f.dex}</b> Dexterity.`);
-  if (f.thorns) parts.push(`Gain <b>${f.thorns}</b> Thorns.`);
-  if (f.draw) parts.push(`Draw <b>${f.draw}</b> card${f.draw > 1 ? 's' : ''}.`);
-  if (f.energy) parts.push(`Gain <b>${f.energy}</b> Energy.`);
-  if (f.heal) parts.push(`Heal <b>${f.heal}</b> HP.`);
-  if (f.drawPerTurn) parts.push(`Draw <b>${f.drawPerTurn}</b> extra card each turn.`);
-  if (f.energyPerTurn) parts.push(`Gain <b>${f.energyPerTurn}</b> extra Energy each turn.`);
-  if (f.exhaust) parts.push('<i>Exhaust.</i>');
-  return parts.join(' ');
-}
-
-export const STATUS_INFO = {
-  burn: 'Burn: takes this much damage at the start of its turn (Block absorbs it), then Burn halves.',
-  poison: 'Poison: takes this much damage at the start of its turn, then Poison drops by 1. Ignores Block.',
-  vuln: 'Vulnerable: takes 50% more damage from attacks.',
-  weak: 'Weak: attacks deal 25% less damage.',
-  strength: 'Strength: attacks deal this much extra damage.',
-  dex: 'Dexterity: Block cards grant this much extra Block.',
-  thorns: 'Thorns: attackers take this much damage back.',
-  frail: 'Frail: Block cards grant 25% less Block.',
-};
-
-// Relics: passive treasures from elites, shops and strange rooms.
+export const STARTER_DECK = ['quill_strike','quill_strike','quill_strike','quill_strike','quill_strike',
+  'ledger_guard','ledger_guard','ledger_guard','ledger_guard','kindling'];
+export const REWARD_POOL = Object.keys(CARDS).filter(id => !STARTER_DECK.includes(id));
 export const RELICS = {
-  'brass-bookmark': { name: 'Brass Bookmark', glyph: '🔖', text: 'Draw 1 extra card on the first turn of each fight.' },
-  'ember-locket': { name: 'Ember Locket', glyph: '🔥', text: 'Your Burn applies 1 extra stack.' },
-  'wax-seal': { name: 'Wax Seal', glyph: '🕯', text: 'Start each fight with 8 Block.' },
-  'inkwell': { name: 'Bottomless Inkwell', glyph: '🖋', text: 'Gain 1 extra Energy on the first turn of each fight.' },
-  'paper-crane': { name: 'Paper Crane', glyph: '🕊', text: 'Heal 7 HP after every fight.' },
-  'gilded-margin': { name: 'Gilded Margin', glyph: '✨', text: 'Gain 30% more gold from fights.' },
-  'iron-spine': { name: 'Iron Spine', glyph: '📕', text: 'Raise max HP by 12 and heal 12.' },
-  'cinder-crown': { name: 'Cinder Crown', glyph: '👑', text: 'Start each fight with 1 Strength.' },
+  ember_locket:{name:'Ember Locket',icon:'🔥',text:'Start each fight with 1 Strength.'},
+  wax_seal:{name:'Wax Seal',icon:'🕯️',text:'Start each fight with 8 Block.'},
+  brass_bookmark:{name:'Brass Bookmark',icon:'🔖',text:'Draw 1 extra card on turn 1.'},
+  cinder_crown:{name:'Cinder Crown',icon:'👑',text:'Heal 4 HP after each fight.'},
+  inkwell:{name:'Bottomless Inkwell',icon:'🖋️',text:'+1 Energy every 3rd turn.'},
+  ash_amulet:{name:'Ash Amulet',icon:'🌑',text:'Take 2 less damage from every hit.'},
 };
+export function cardDef(inst){ // inst = {id, up}
+  const base = CARDS[inst.id];
+  if (!inst.up || !base.up) return base;
+  return {...base, ...base.up, fx: base.up.fx || base.fx, name: base.name + '+'};
+}
+export function cardText(inst){
+  const d = cardDef(inst);
+  return d.text.replace(/\{(\w+)\}/g, (_,k)=> (d.fx[k] ?? d.fx[k+'Power'] ?? ''));
+}
+export function cardCost(inst){ const d = cardDef(inst); return d.cost; }

@@ -1,318 +1,244 @@
-// combat.js — turn-based card combat. Your turn: 3 Energy, a hand of 5,
-// enemies telegraphing their next move. End the turn and they act on their
-// intents in order. Burn and Poison tick at the start of the owner's turn;
-// Vulnerable and Weak make every number a decision.
+// Combat engine + combat screen: energy, hand, block, Burn/Poison/
+// Vulnerable/Weak, enemy intents, relic hooks, damage floaters.
+import { cardDef, cardText, cardCost } from './cards.js';
+import { ENEMIES, NORMAL_POOL, ELITE_POOL } from './enemies.js';
+import { heroSVG, enemySVG, cardArtSVG } from './art.js';
+import { shuffle, pick } from './state.js';
+import { sfx } from './audio.js';
 
-import { ENERGY_PER_TURN, HAND_SIZE, MAX_HAND, clamp, randInt } from './config.js';
-import { cardDef } from './cards.js';
-import { ENEMIES, encounterFor } from './enemies.js';
-import { G, gainGold, hasRelic, healPlayer, shuffledDeck } from './state.js';
-import { playSound } from './audio.js';
-
-let uidCounter = 1;
-
-function fx(anchor, text, cls = '') {
-  G.fxQueue.push({ anchor, text, cls });
+function spawnEnemy(run, key) {
+  const d = ENEMIES[key];
+  const hp = d.hp[0] + Math.floor(run.rng() * (d.hp[1] - d.hp[0] + 1));
+  return { key, name: d.name, art: d.art, scale: d.scale, hp, maxHp: hp, block: 0,
+    str: 0, burn: 0, poison: 0, vuln: 0, weak: 0, moveIdx: Math.floor(run.rng() * d.moves.length) };
 }
+export function intentOf(e) { return ENEMIES[e.key].moves[e.moveIdx % ENEMIES[e.key].moves.length]; }
 
-function makeEnemy(id, floor) {
-  const def = ENEMIES[id];
-  const scale = def.boss ? 1 : 1 + Math.max(0, floor - 2) * 0.06;
-  const hp = Math.round(def.hp * scale) + randInt(G.rng, 0, 4);
-  return {
-    uid: `e${uidCounter++}`,
-    id, name: def.name, shape: def.shape, body: def.body, accent: def.accent,
-    hp, maxHp: hp, block: 0, status: {}, moveIdx: 0, elite: !!def.elite, boss: !!def.boss,
+export function startCombat(run, nodeType) {
+  const f = run.floor;
+  let keys;
+  if (nodeType === 'boss') keys = ['ashen_archivist', 'bookmark_bat'];
+  else if (nodeType === 'elite') keys = [pick(run.rng, ELITE_POOL)];
+  else {
+    const n = f >= 4 && run.rng() < 0.45 ? 2 : (run.rng() < 0.2 ? 2 : 1);
+    keys = Array.from({ length: n }, () => pick(run.rng, NORMAL_POOL));
+    if (keys.length === 2 && keys[0] === keys[1]) keys[1] = pick(run.rng, NORMAL_POOL);
+  }
+  const c = {
+    nodeType, turn: 0, over: false, won: false, selected: -1,
+    enemies: keys.map(k => spawnEnemy(run, k)),
+    drawPile: shuffle(run.rng, run.deck), hand: [], discard: [], exhaust: [],
+    hero: { block: 0, str: 0, dex: 0, thorns: 0, weak: 0, vuln: 0, energy: 3, drawPower: 0, burnPower: 0 },
+    log: '',
   };
+  if (run.relics.includes('ember_locket')) c.hero.str += 1;
+  if (run.relics.includes('wax_seal')) c.hero.block += 8;
+  run.combat = c;
+  beginTurn(run, true);
+  c.log = nodeType === 'boss' ? 'The Ashen Archivist raises a burning fist — spend everything wisely.'
+    : `${c.enemies.map(e => e.name).join(' and ')} block${c.enemies.length > 1 ? '' : 's'} the aisle. Read the intents, then strike.`;
+  return c;
 }
-
-export function startCombat(kind, floor) {
-  const ids = encounterFor(G.rng, floor, kind);
-  G.combat = {
-    kind, floor,
-    enemies: ids.map((id) => makeEnemy(id, floor)),
-    drawPile: shuffledDeck(),
-    hand: [], discard: [], exhaustPile: [],
-    energy: 0, turn: 0, busy: false, over: false,
-    playerBlock: hasRelic('wax-seal') ? 8 : 0,
-    playerStatus: hasRelic('cinder-crown') ? { strength: 1 } : {},
-    selected: -1,
-    banner: kind === 'boss' ? 'The Ashen Archivist bars the last door.'
-      : kind === 'elite' ? 'An elite guardian! Win a relic.' : 'Enemies approach through the smoke…',
-  };
-  G.fxQueue = [];
-  beginPlayerTurn(true);
-}
-
-export function currentMove(enemy) {
-  const moves = ENEMIES[enemy.id].moves;
-  return moves[enemy.moveIdx % moves.length];
-}
-
-function drawCards(count) {
-  const c = G.combat;
-  for (let i = 0; i < count; i++) {
-    if (c.drawPile.length === 0) {
-      if (c.discard.length === 0) return;
-      c.drawPile = c.discard.splice(0).sort(() => G.rng() - 0.5);
-      fx('player', 'Reshuffle!', 'status');
+function drawCards(run, n) {
+  const c = run.combat;
+  for (let i = 0; i < n; i++) {
+    if (!c.drawPile.length) {
+      if (!c.discard.length) return;
+      c.drawPile = shuffle(run.rng, c.discard); c.discard = [];
     }
-    if (c.hand.length < MAX_HAND) c.hand.push(c.drawPile.pop());
+    if (c.hand.length < 10) c.hand.push(c.drawPile.pop());
   }
 }
-
-function beginPlayerTurn(first = false) {
-  const c = G.combat;
-  c.turn += 1;
-  G.stats.turns += 1;
-  if (!first) c.playerBlock = 0;
-  const bonusEnergy = (c.playerStatus.energyPerTurn || 0) + (first && hasRelic('inkwell') ? 1 : 0);
-  c.energy = ENERGY_PER_TURN + bonusEnergy;
-  const bonusDraw = (c.playerStatus.drawPerTurn || 0) + (first && hasRelic('brass-bookmark') ? 1 : 0);
-  drawCards(HAND_SIZE + bonusDraw);
-  c.busy = false;
+function beginTurn(run, first = false) {
+  const c = run.combat, h = c.hero;
+  c.turn++;
+  h.block = first ? h.block : 0;
+  h.energy = 3 + (run.relics.includes('inkwell') && c.turn % 3 === 0 ? 1 : 0);
+  if (h.burnPower) c.enemies.forEach(e => { if (e.hp > 0) e.burn += h.burnPower; });
+  // damage-over-time ticks at the start of the owner's turn
+  c.enemies.forEach(e => {
+    if (e.hp <= 0) return;
+    if (e.burn > 0) { hurtEnemy(run, e, e.burn, true); e.burn = Math.max(0, e.burn - 1); }
+    if (e.hp > 0 && e.poison > 0) { hurtEnemy(run, e, e.poison, true); e.poison = Math.max(0, e.poison - 1); }
+  });
+  let n = 5 + h.drawPower + (first && run.relics.includes('brass_bookmark') ? 1 : 0);
+  drawCards(run, n);
   c.selected = -1;
-  if (!first) c.banner = `Turn ${c.turn} — read their intents, then play your hand.`;
+  checkEnd(run);
 }
-
-function attackDamage(base, attackerStatus, targetStatus) {
-  let dmg = base + (attackerStatus.strength || 0);
-  if (attackerStatus.weak) dmg = Math.floor(dmg * 0.75);
-  if (targetStatus.vuln) dmg = Math.floor(dmg * 1.5);
-  return Math.max(0, dmg);
+function hurtEnemy(run, e, raw, pierce = false) {
+  let dmg = raw;
+  if (!pierce && e.vuln > 0) dmg = Math.floor(dmg * 1.5);
+  if (!pierce && e.block > 0) { const absorbed = Math.min(e.block, dmg); e.block -= absorbed; dmg -= absorbed; }
+  e.hp = Math.max(0, e.hp - dmg);
+  pushFx(run, e, dmg > 0 ? `-${dmg}` : 'BLOCKED', dmg > 0 ? '#ffd34d' : '#bcd7ff', dmg >= 20 ? 46 : 36);
+  return dmg;
 }
-
-export function damageEnemy(enemy, raw, { ignoreBlock = false, silent = false } = {}) {
-  if (enemy.hp <= 0) return 0;
-  let remaining = raw;
-  if (!ignoreBlock && enemy.block > 0) {
-    const absorbed = Math.min(enemy.block, remaining);
-    enemy.block -= absorbed;
-    remaining -= absorbed;
-    if (!silent && absorbed > 0) fx(enemy.uid, `🛡 ${absorbed}`, 'block');
-  }
-  enemy.hp -= remaining;
-  if (!silent && remaining > 0) fx(enemy.uid, `-${remaining}`, 'hurt');
-  if (enemy.hp <= 0) {
-    enemy.hp = 0;
-    fx(enemy.uid, 'SLAIN!', 'status');
-    playSound('kill');
-  }
-  return remaining;
+function hurtHero(run, raw) {
+  const c = run.combat, h = c.hero;
+  let dmg = raw;
+  if (h.vuln > 0) dmg = Math.floor(dmg * 1.5);
+  if (run.relics.includes('ash_amulet')) dmg = Math.max(0, dmg - 2);
+  if (h.block > 0) { const absorbed = Math.min(h.block, dmg); h.block -= absorbed; dmg -= absorbed; }
+  run.hp = Math.max(0, run.hp - dmg);
+  pushFx(run, 'hero', dmg > 0 ? `-${dmg}` : 'BLOCKED', dmg > 0 ? '#ff8f8f' : '#bcd7ff', 38);
+  if (dmg > 0 && run.sound) sfx.hurt();
+  return dmg;
 }
-
-export function damagePlayer(raw, { ignoreBlock = false } = {}) {
-  const c = G.combat;
-  let remaining = raw;
-  if (!ignoreBlock && c.playerBlock > 0) {
-    const absorbed = Math.min(c.playerBlock, remaining);
-    c.playerBlock -= absorbed;
-    remaining -= absorbed;
-    if (absorbed > 0) fx('player', `🛡 ${absorbed}`, 'block');
-  }
-  if (remaining > 0) {
-    G.hp -= remaining;
-    fx('player', `-${remaining}`, 'hurt');
-    G.shake = true;
-    playSound('hurt');
-  }
-  return remaining;
+function pushFx(run, who, text, color, size) {
+  run.fx = run.fx || [];
+  run.fx.push({ who: who === 'hero' ? 'hero' : run.combat.enemies.indexOf(who), text, color, size, id: Math.random() });
 }
-
-function applyStatus(target, key, amount, anchor) {
-  target.status[key] = (target.status[key] || 0) + amount;
-  const names = { burn: '🔥 Burn', poison: '☠ Poison', vuln: '◎ Vulnerable', weak: '▽ Weak', frail: '◇ Frail', strength: '⬆ Strength' };
-  fx(anchor, `${names[key] || key} +${amount}`, 'status');
+function checkEnd(run) {
+  const c = run.combat;
+  if (run.hp <= 0) { c.over = true; c.won = false; }
+  else if (c.enemies.every(e => e.hp <= 0)) { c.over = true; c.won = true; }
+  return c.over;
 }
-
-function checkCombatEnd() {
-  const c = G.combat;
-  if (c.over) return true;
-  if (G.hp <= 0) {
-    c.over = true;
-    G.hp = 0;
-    playSound('defeat');
-    setTimeout(() => G.onCombatEnd && G.onCombatEnd('defeat'), 900);
-    return true;
-  }
-  if (c.enemies.every((e) => e.hp <= 0)) {
-    c.over = true;
-    playSound('victory');
-    setTimeout(() => G.onCombatEnd && G.onCombatEnd('victory'), 900);
-    return true;
-  }
-  return false;
-}
-
-// Play hand[handIdx] at targetUid (required for target:'enemy' cards).
-// Returns true if the card was played.
-export function playCard(handIdx, targetUid = null) {
-  const c = G.combat;
-  if (!c || c.busy || c.over) return false;
+export function playCard(run, handIdx, targetIdx = 0) {
+  const c = run.combat, h = c.hero;
   const inst = c.hand[handIdx];
-  if (!inst) return false;
-  const def = cardDef(inst);
-  if (def.cost > c.energy) {
-    fx('player', 'Not enough Energy!', 'status');
-    playSound('deny');
-    return false;
-  }
-  const living = c.enemies.filter((e) => e.hp > 0);
-  let targets = [];
-  if (def.target === 'enemy') {
-    const target = living.find((e) => e.uid === targetUid) || (living.length === 1 ? living[0] : null);
-    if (!target) { c.selected = handIdx; return false; } // wait for a target click
-    targets = [target];
-  } else if (def.target === 'all') {
-    targets = living;
-  }
-
-  c.energy -= def.cost;
+  if (!inst || c.over) return false;
+  const d = cardDef(inst), cost = cardCost(inst);
+  if (cost > h.energy) { c.log = 'Not enough Energy for that card.'; return false; }
+  const living = c.enemies.filter(e => e.hp > 0);
+  let target = c.enemies[targetIdx];
+  if (d.target === 'enemy' && (!target || target.hp <= 0)) target = living[0];
+  h.energy -= cost;
   c.hand.splice(handIdx, 1);
-  c.selected = -1;
-  const f = def.fx;
-  playSound(def.type === 'attack' ? 'attack' : def.type === 'power' ? 'power' : 'skill');
-
-  if (f.block) {
-    let block = f.block + (c.playerStatus.dex || 0);
-    if (c.playerStatus.frail) block = Math.floor(block * 0.75);
-    c.playerBlock += block;
-    fx('player', `🛡 +${block}`, 'block');
-  }
-  if (f.strength) { c.playerStatus.strength = (c.playerStatus.strength || 0) + f.strength; fx('player', `⬆ Strength +${f.strength}`, 'status'); }
-  if (f.dex) { c.playerStatus.dex = (c.playerStatus.dex || 0) + f.dex; fx('player', `Dexterity +${f.dex}`, 'status'); }
-  if (f.thorns) { c.playerStatus.thorns = (c.playerStatus.thorns || 0) + f.thorns; fx('player', `Thorns +${f.thorns}`, 'status'); }
-  if (f.drawPerTurn) { c.playerStatus.drawPerTurn = (c.playerStatus.drawPerTurn || 0) + f.drawPerTurn; fx('player', 'Draw +1 / turn', 'status'); }
-  if (f.energyPerTurn) { c.playerStatus.energyPerTurn = (c.playerStatus.energyPerTurn || 0) + f.energyPerTurn; fx('player', 'Energy +1 / turn', 'status'); }
-  if (f.energy) { c.energy += f.energy; fx('player', `⚡ +${f.energy}`, 'status'); }
-  if (f.heal) { healPlayer(f.heal); fx('player', `+${f.heal} HP`, 'heal'); }
-
-  for (const enemy of targets) {
-    if (f.burn) applyStatus(enemy, 'burn', f.burn + (hasRelic('ember-locket') ? 1 : 0), enemy.uid);
-    if (f.poison) applyStatus(enemy, 'poison', f.poison, enemy.uid);
-    if (f.vuln) applyStatus(enemy, 'vuln', f.vuln, enemy.uid);
-    if (f.weak) applyStatus(enemy, 'weak', f.weak, enemy.uid);
-    if (f.dmg) {
-      const hits = f.hits || 1;
-      for (let h = 0; h < hits && enemy.hp > 0; h++) {
-        let base = f.dmg;
-        if (def.special === 'finisher' && enemy.status.vuln) base += 8;
-        if (def.special === 'block-slam') base += c.playerBlock;
-        damageEnemy(enemy, attackDamage(base, c.playerStatus, enemy.status));
+  const fx = d.fx;
+  const targets = d.target === 'all' ? living : d.target === 'enemy' ? [target] : [];
+  let dealt = 0, killed = false;
+  for (const e of targets) {
+    if (fx.dmg) {
+      const hits = fx.hits || 1;
+      for (let i = 0; i < hits && e.hp > 0; i++) {
+        let raw = fx.dmg + h.str;
+        if (h.weak > 0) raw = Math.floor(raw * 0.75);
+        dealt += hurtEnemy(run, e, Math.max(0, raw));
       }
-      if (def.special === 'revenant' && enemy.hp <= 0) {
-        c.playerStatus.strength = (c.playerStatus.strength || 0) + 2;
-        fx('player', '⬆ Strength +2', 'status');
-      }
+      if (run.sound) sfx.hit();
     }
+    if (e.hp > 0) {
+      if (fx.burn) e.burn += fx.burn;
+      if (fx.poison) e.poison += fx.poison;
+      if (fx.vuln) e.vuln += fx.vuln;
+      if (fx.weak) e.weak += fx.weak;
+    }
+    if (e.hp <= 0) killed = true;
   }
-  if (f.draw) drawCards(f.draw);
-
-  if (def.type === 'power' || f.exhaust) c.exhaustPile.push(inst);
-  else c.discard.push(inst);
-  checkCombatEnd();
+  if (d.id === 'colophon' || inst.id === 'colophon') h.block += dealt;
+  if (fx.block) { h.block += fx.block + h.dex; if (run.sound) sfx.block(); }
+  if (fx.thorns) h.thorns += fx.thorns;
+  if (fx.str) h.str += fx.str;
+  if (fx.dex) h.dex += fx.dex;
+  if (fx.energy) h.energy += fx.energy;
+  if (fx.self) run.hp = Math.max(1, run.hp - fx.self);
+  if (fx.heal) run.hp = Math.min(run.maxHp, run.hp + fx.heal);
+  if (fx.drawPower) h.drawPower += fx.drawPower;
+  if (fx.burnPower) h.burnPower += fx.burnPower;
+  if (inst.id === 'red_ink' && killed && fx.energy) h.energy += fx.energy;
+  if (fx.draw) drawCards(run, fx.draw);
+  (d.exhaust || d.type === 'POWER' ? c.exhaust : c.discard).push(inst);
+  if (run.sound) sfx.card();
+  c.selected = -1;
+  c.log = `${d.name} — ${targets.length ? targets.map(e => e.name).join(', ') : 'the ledger glows'}.`;
+  checkEnd(run);
   return true;
 }
-
-function tickDamageOverTime(enemy) {
-  if (enemy.status.poison > 0) {
-    fx(enemy.uid, `☠ ${enemy.status.poison}`, 'status');
-    damageEnemy(enemy, enemy.status.poison, { ignoreBlock: true, silent: true });
-    enemy.status.poison -= 1;
-    if (enemy.status.poison <= 0) delete enemy.status.poison;
+export function endTurn(run) {
+  const c = run.combat, h = c.hero;
+  if (c.over) return;
+  c.discard.push(...c.hand); c.hand = [];
+  for (const e of c.enemies) {
+    if (e.hp <= 0 || run.hp <= 0) continue;
+    const m = intentOf(e);
+    e.block = 0;
+    if (m.kind === 'atk') {
+      const hits = m.hits || 1;
+      for (let i = 0; i < hits && run.hp > 0; i++) {
+        let raw = m.dmg + e.str;
+        if (e.weak > 0) raw = Math.floor(raw * 0.75);
+        hurtHero(run, Math.max(0, raw));
+        if (h.thorns > 0 && e.hp > 0) hurtEnemy(run, e, h.thorns, true);
+      }
+      c.log = `${e.name} hits for ${m.dmg + e.str}${hits > 1 ? ` ×${hits}` : ''}.`;
+    } else if (m.kind === 'buff') { e.str += m.str; c.log = `${e.name} gathers strength (+${m.str}).`; }
+    else if (m.kind === 'def') { e.block += m.block; c.log = `${e.name} braces behind ${m.block} Block.`; }
+    else if (m.kind === 'hex') {
+      if (m.weak) h.weak += m.weak;
+      if (m.vuln) h.vuln += m.vuln;
+      c.log = `${e.name} hexes you${m.weak ? ' — Weak' : ''}${m.vuln ? ' — Vulnerable' : ''}.`;
+    }
+    e.moveIdx++;
+    if (e.vuln > 0) e.vuln--;
+    if (e.weak > 0) e.weak--;
   }
-  if (enemy.hp > 0 && enemy.status.burn > 0) {
-    fx(enemy.uid, `🔥 ${enemy.status.burn}`, 'status');
-    damageEnemy(enemy, enemy.status.burn, { silent: true });
-    enemy.status.burn = Math.floor(enemy.status.burn / 2);
-    if (enemy.status.burn <= 0) delete enemy.status.burn;
-  }
+  if (h.weak > 0) h.weak--;
+  if (h.vuln > 0) h.vuln--;
+  if (!checkEnd(run)) { beginTurn(run); if (run.sound) sfx.turn(); }
 }
 
-function decayStatuses(status) {
-  for (const key of ['vuln', 'weak', 'frail']) {
-    if (status[key]) {
-      status[key] -= 1;
-      if (status[key] <= 0) delete status[key];
-    }
-  }
+/* ---------------- rendering ---------------- */
+function chips(list) {
+  const out = list.filter(([, v]) => v > 0).map(([cls, v, label]) =>
+    `<span class="chip ${cls}">${label} ${v}</span>`).join('');
+  return out ? `<div class="chips">${out}</div>` : '';
 }
-
-function enemyAct(enemy) {
-  const c = G.combat;
-  const move = currentMove(enemy);
-  enemy.moveIdx += 1;
-  if (move.kind === 'attack') {
-    const hits = move.hits || 1;
-    for (let h = 0; h < hits; h++) {
-      damagePlayer(attackDamage(move.dmg, enemy.status, {}));
-      if (c.playerStatus.thorns) damageEnemy(enemy, c.playerStatus.thorns);
-      if (G.hp <= 0) return;
-    }
-    if (move.apply) for (const [k, v] of Object.entries(move.apply)) applyStatus({ status: c.playerStatus }, k, v, 'player');
-  } else if (move.kind === 'defend') {
-    enemy.block += move.block || 0;
-    fx(enemy.uid, `🛡 +${move.block || 0}`, 'block');
-    if (move.strength) applyStatus(enemy, 'strength', move.strength, enemy.uid);
-  } else if (move.kind === 'buff') {
-    if (move.strength) applyStatus(enemy, 'strength', move.strength, enemy.uid);
-    if (move.block) { enemy.block += move.block; fx(enemy.uid, `🛡 +${move.block}`, 'block'); }
-  } else if (move.kind === 'hex') {
-    for (const [k, v] of Object.entries(move.apply || {})) applyStatus({ status: c.playerStatus }, k, v, 'player');
-    playSound('hex');
-  } else if (move.kind === 'summon') {
-    if (c.enemies.filter((e) => e.hp > 0).length < 3) {
-      const ally = makeEnemy(move.summon, c.floor);
-      c.enemies.push(ally);
-      fx(ally.uid, 'Summoned!', 'status');
-    } else {
-      enemy.block += 10;
-      fx(enemy.uid, '🛡 +10', 'block');
-    }
-  }
+export function cardHTML(inst, idx, playable, selected) {
+  const d = cardDef(inst);
+  const rot = idx === undefined ? 0 : (idx - 2) * 2.4;
+  return `<div class="card ${d.rarity} ${playable === false ? 'unplayable' : ''} ${selected ? 'selected' : ''}"
+    ${idx !== undefined ? `data-hand="${idx}" style="transform:rotate(${rot}deg) translateY(${Math.abs(idx - 2) * 7}px)"` : ''}>
+    <div class="cost">${cardCost(inst)}</div>${idx !== undefined ? `<div class="hotkey">${idx + 1}</div>` : ''}
+    <div class="cname ${inst.up ? 'up' : ''}">${d.name}</div>
+    <div class="cart">${cardArtSVG(d.art, d.hue)}</div>
+    <div class="ctype">${d.type}</div>
+    <div class="ctext">${cardText(inst)}</div>
+    <div class="crarity ${d.rarity}">${d.rarity.toUpperCase()}</div></div>`;
 }
-
-// End turn: discard the hand, enemies act on their intents one by one
-// (with pauses so damage numbers land), then a fresh hand is drawn.
-export function endTurn(onStep) {
-  const c = G.combat;
-  if (!c || c.busy || c.over) return;
-  c.busy = true;
-  c.selected = -1;
-  c.discard.push(...c.hand.splice(0));
-  c.banner = 'Enemy turn — their intents come due…';
-  playSound('endturn');
-  onStep();
-
-  const actors = c.enemies.filter((e) => e.hp > 0);
-  let i = 0;
-  const step = () => {
-    if (checkCombatEnd()) { onStep(); return; }
-    if (i >= actors.length) {
-      decayStatuses(c.playerStatus);
-      beginPlayerTurn(false);
-      onStep();
-      return;
-    }
-    const enemy = actors[i++];
-    if (enemy.hp > 0) {
-      enemy.block = 0;
-      tickDamageOverTime(enemy);
-      if (enemy.hp > 0) enemyAct(enemy);
-      decayStatuses(enemy.status);
-    }
-    onStep();
-    setTimeout(step, 620);
-  };
-  setTimeout(step, 420);
+export function combatHTML(run) {
+  const c = run.combat, h = c.hero;
+  const nextThreat = c.enemies.filter(e => e.hp > 0).map(e => {
+    const m = intentOf(e);
+    return m.kind === 'atk' ? (m.dmg + e.str) * (m.hits || 1) : 0;
+  }).reduce((a, b) => a + b, 0);
+  const banner = c.over
+    ? (c.won ? '✦ The aisle is clear! ✦' : 'The ledger closes…')
+    : `Turn ${c.turn} — incoming <span class="danger">${nextThreat} damage</span>. Block it, or burn them down first?`;
+  const hero = `<div class="fighter" style="left:88px;top:100px;width:280px">
+    <div class="art bob">${heroSVG(236)}</div>
+    <div class="fname">Wren, Ledger-Keeper</div>
+    <div class="hpbar hero"><div class="hpfill" style="width:${100 * run.hp / run.maxHp}%"></div>
+      <div class="hptext">♥ ${run.hp} / ${run.maxHp}</div></div>
+    ${chips([['block', h.block, '🛡 Block'], ['buff', h.str, '↑ Str'], ['buff', h.dex, '↑ Dex'],
+             ['buff', h.thorns, '🌵 Thorns'], ['weak', h.weak, 'Weak'], ['vuln', h.vuln, 'Vuln']])}
+  </div>`;
+  const spots = c.enemies.length === 1 ? [{ x: 800, s: 1.14 }] : [{ x: 636, s: 1.02 }, { x: 948, s: 1.02 }];
+  const foes = c.enemies.map((e, i) => {
+    if (e.hp <= 0) return '';
+    const m = intentOf(e), spot = spots[i] || spots[1];
+    const kindCls = m.kind === 'atk' ? 'atk' : m.kind;
+    const icon = m.kind === 'atk' ? '⚔' : m.kind === 'buff' ? '↑' : m.kind === 'def' ? '🛡' : '☠';
+    return `<div class="fighter targetable" data-enemy="${i}" style="left:${spot.x}px;top:${c.enemies.length === 1 ? 92 : 98}px;width:300px">
+      <div><span class="intent ${kindCls}">${icon} ${m.label}</span></div>
+      <div class="art bob" style="animation-delay:${i * 0.7}s">${enemySVG(e.art, Math.round(222 * e.scale * spot.s))}</div>
+      <div class="fname">${e.name}</div>
+      <div class="hpbar"><div class="hpfill" style="width:${100 * e.hp / e.maxHp}%"></div>
+        <div class="hptext">♥ ${e.hp} / ${e.maxHp}</div></div>
+      ${chips([['block', e.block, '🛡 Block'], ['burn', e.burn, '🔥 Burn'], ['poison', e.poison, '☠ Poison'],
+               ['vuln', e.vuln, '◎ Vuln'], ['weak', e.weak, 'Weak'], ['buff', e.str, '↑ Str']])}
+    </div>`;
+  }).join('');
+  const hand = c.hand.map((inst, i) =>
+    cardHTML(inst, i, cardCost(inst) <= h.energy, c.selected === i)).join('');
+  return `<div class="banner"><span class="line">${banner}</span></div>
+    ${hero}${foes}
+    <div class="energyorb"><div class="num">${h.energy}</div><div class="lbl">ENERGY</div></div>
+    <div class="pile draw"><div class="num">${c.drawPile.length}</div><div class="lbl">DRAW PILE</div></div>
+    <div id="hand">${hand}</div>
+    <button id="endturn">END TURN ▶</button>
+    <div class="pile exhaust"><div class="num">${c.exhaust.length}</div><div class="lbl">EXHAUST</div></div>
+    <div class="pile discard"><div class="num">${c.discard.length}</div><div class="lbl">DISCARD</div></div>
+    <div class="logline">${c.log || ''}</div>`;
 }
-
-// Gold and healing paid out when a fight is won.
-export function combatRewards(kind, floor) {
-  const base = kind === 'boss' ? 120 : kind === 'elite' ? randInt(G.rng, 55, 80) : randInt(G.rng, 18, 32) + floor * 2;
-  const gold = gainGold(base);
-  if (hasRelic('paper-crane')) healPlayer(7);
-  return { gold };
-}
-
-export { clamp };

@@ -1,105 +1,70 @@
-// state.js — the run: Wren's health, gold, deck, relics and place in the
-// tower. One plain object (G) that every screen reads; combat adds its own
-// sub-state while a fight is on. Drafting lives here too (rewards, shop).
+// Run state: seeded RNG, the branching 10-floor map, and hero progression.
+import { STARTER_DECK } from './cards.js';
 
-import { PLAYER_MAX_HP, START_GOLD, makeRng, pick, shuffle } from './config.js';
-import { CARDS, DRAFT_POOL, RELICS, STARTER_DECK } from './cards.js';
-import { generateMap } from './map.js';
+export function makeRng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+export const FLOORS = 10;
+const NODE_TYPES = ['battle','battle','battle','elite','shop','rest','event','treasure'];
 
-export const G = {
-  screen: 'title', // title | map | combat | reward | shop | rest | event | treasure | end
-  seed: 1,
-  rng: makeRng(1),
-  hp: PLAYER_MAX_HP,
-  maxHp: PLAYER_MAX_HP,
-  gold: START_GOLD,
-  deck: [],
-  relics: [],
-  map: null,
-  currentNodeId: null, // null before the first room is chosen
-  floor: -1,
-  combat: null,
-  pending: null, // screen-specific payload (reward choices, shop stock...)
-  stats: { fights: 0, elites: 0, cardsDrafted: 0, turns: 0 },
-  muted: false,
-  won: false,
-};
-
+export function generateMap(rng) {
+  // floors[0] is the entry row; floors[FLOORS-1] holds only the boss.
+  const floors = [];
+  for (let f = 0; f < FLOORS - 1; f++) {
+    const count = f === 0 ? 3 : 3 + Math.floor(rng() * 2); // 3-4 rooms
+    const row = [];
+    for (let i = 0; i < count; i++) {
+      let type = NODE_TYPES[Math.floor(rng() * NODE_TYPES.length)];
+      if (f < 2 && type === 'elite') type = 'battle';
+      if (f === FLOORS - 2) type = i === 1 ? 'rest' : 'battle'; // breather before boss
+      row.push({ id: `${f}-${i}`, floor: f, col: i, type, next: [], done: false });
+    }
+    floors.push(row);
+  }
+  floors.push([{ id: 'boss', floor: FLOORS - 1, col: 0, type: 'boss', next: [], done: false }]);
+  for (let f = 0; f < FLOORS - 1; f++) {
+    const cur = floors[f], nxt = floors[f + 1];
+    cur.forEach((node, i) => {
+      const targets = new Set();
+      const near = Math.round((i / Math.max(1, cur.length - 1)) * (nxt.length - 1));
+      targets.add(near);
+      if (rng() < 0.55) targets.add(Math.max(0, Math.min(nxt.length - 1, near + (rng() < 0.5 ? -1 : 1))));
+      node.next = [...targets].map(j => nxt[j].id);
+    });
+    // guarantee every next-row room is reachable
+    nxt.forEach((node, j) => {
+      if (!cur.some(n => n.next.includes(node.id))) {
+        const i = Math.round((j / Math.max(1, nxt.length - 1)) * (cur.length - 1));
+        cur[i].next.push(node.id);
+      }
+    });
+  }
+  return floors;
+}
+export function nodeById(map, id) {
+  for (const row of map) for (const n of row) if (n.id === id) return n;
+  return null;
+}
 export function newRun(seed) {
-  G.seed = seed;
-  G.rng = makeRng(seed);
-  G.hp = PLAYER_MAX_HP;
-  G.maxHp = PLAYER_MAX_HP;
-  G.gold = START_GOLD;
-  G.deck = STARTER_DECK.map((id) => ({ id, up: false }));
-  G.relics = [];
-  G.map = generateMap(G.rng);
-  G.currentNodeId = null;
-  G.floor = -1;
-  G.combat = null;
-  G.pending = null;
-  G.stats = { fights: 0, elites: 0, cardsDrafted: 0, turns: 0 };
-  G.won = false;
-  G.screen = 'map';
+  const rng = makeRng(seed);
+  return {
+    seed, rng,
+    hp: 80, maxHp: 80, gold: 99,
+    deck: STARTER_DECK.map(id => ({ id, up: false })),
+    relics: ['ember_locket'],
+    map: generateMap(rng),
+    currentNode: null, floor: 0,
+    screen: 'title', combat: null, pendingReward: null,
+    sound: true, log: [],
+  };
 }
-
-export function hasRelic(id) {
-  return G.relics.includes(id);
-}
-
-export function gainRelic(id) {
-  if (hasRelic(id)) return false;
-  G.relics.push(id);
-  if (id === 'iron-spine') {
-    G.maxHp += 12;
-    healPlayer(12);
+export function shuffle(rng, arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
   }
-  return true;
+  return a;
 }
-
-export function randomRelic() {
-  const unowned = Object.keys(RELICS).filter((id) => !hasRelic(id));
-  return unowned.length ? pick(G.rng, unowned) : null;
-}
-
-export function healPlayer(amount) {
-  G.hp = Math.min(G.maxHp, G.hp + amount);
-}
-
-export function gainGold(amount) {
-  const boosted = hasRelic('gilded-margin') ? Math.round(amount * 1.3) : amount;
-  G.gold += boosted;
-  return boosted;
-}
-
-// Draft choices: rarity-weighted, never the same card twice in one offer.
-export function draftChoices(count, rareBoost = 0) {
-  const choices = [];
-  let guard = 0;
-  while (choices.length < count && guard++ < 200) {
-    const roll = G.rng();
-    const rarity = roll < 0.07 + rareBoost ? 'rare' : roll < 0.42 + rareBoost ? 'uncommon' : 'common';
-    const pool = DRAFT_POOL.filter((id) => CARDS[id].rarity === rarity && !choices.includes(id));
-    if (pool.length) choices.push(pick(G.rng, pool));
-  }
-  while (choices.length < count) choices.push(pick(G.rng, DRAFT_POOL));
-  return choices.map((id) => ({ id, up: false }));
-}
-
-export function addCardToDeck(inst) {
-  G.deck.push({ id: inst.id, up: !!inst.up });
-  G.stats.cardsDrafted += 1;
-}
-
-export function shuffledDeck() {
-  return shuffle(G.rng, G.deck.map((c) => ({ ...c })));
-}
-
-// Rooms the player may enter next: floor 0 at the start, else the roads
-// out of the room just cleared.
-export function openNodeIds() {
-  if (!G.map) return [];
-  if (G.currentNodeId === null) return G.map.floors[0].map((n) => n.id);
-  const here = G.map.byId[G.currentNodeId];
-  return here ? here.next.slice() : [];
-}
+export function pick(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }

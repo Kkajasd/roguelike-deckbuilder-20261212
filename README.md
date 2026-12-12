@@ -1,49 +1,45 @@
-# Emberfall Ledger — a roguelike deckbuilder
+# Emberfall Ledger
 
-[![make.fun bounty](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600.svg)](https://make.fun/c/best-roguelike-deckbuilder-game-20261212-1600)
-[![make.fun rank](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600/Kkajasd/roguelike-deckbuilder-20261212/rank.svg)](https://make.fun/c/best-roguelike-deckbuilder-game-20261212-1600)
-[![make.fun reward](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600/Kkajasd/roguelike-deckbuilder-20261212/reward.svg)](https://make.fun/c/best-roguelike-deckbuilder-20261212-1600)
+[![make.fun bounty](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261212-1600)
+[![rank](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600/Kkajasd/roguelike-deckbuilder-20261212/rank.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261212-1600)
+[![reward](https://make.fun/badge/best-roguelike-deckbuilder-game-20261212-1600/Kkajasd/roguelike-deckbuilder-20261212/reward.svg)](https://make.fun/bounty/best-roguelike-deckbuilder-game-20261212-1600)
 
-The last archive is burning from the top floor down. You are **Wren**, its
-ledger-keeper, climbing nine branching floors of smoke with a deck of
-ink-and-ember pages to face **The Ashen Archivist** — before the whole
-collection is ash.
+A roguelike deckbuilder set in a burning archive. You are Wren, the
+Ledger-Keeper, climbing 10 floors of shelves, elites, shops and rest
+landings to face the Ashen Archivist — building your deck card by card
+from every fight you survive.
+
+![Combat](screenshots/1-combat.jpg)
 
 ## How to play
 
-- **Fight:** each turn you draw 5 cards and gain 3 Energy. Click a card to
-  play it (targeted cards then ask you to click an enemy), or press `1`–`5`.
-  `E` / Space ends the turn, `D` views your deck, `M` mutes, `Esc` closes overlays.
-- **Read intents:** the pill over each enemy is exactly what it will do —
-  ⚔ attack, 🛡 defend, ⬆ buff, ☠ hex, ✦ summon. Block resets each turn.
-- **Build your deck:** draft 1 of 3 cards after every fight (36 cards across
-  burn, poison, block and draw archetypes), buy and burn cards at shops,
-  heal or upgrade at rest landings, and take relics from elites.
-- **Climb:** choose your road on the tower map — battles, elites, rests,
-  shops, strange events and treasure — up to the boss on floor 10.
-- Statuses: Burn ticks then halves, Poison ignores Block, Vulnerable takes
-  +50% damage, Weak deals −25%, Strength/Dexterity/Thorns stack per fight.
-- Every run is seeded (`?seed=N` replays one); what you draft decides it.
+Open `game/index.html` in a desktop browser (or serve the folder with any
+static server). No network, no build step, no dependencies.
 
-## Run it
+- **Combat:** draw 5 cards a turn, spend 3 Energy, read the intent above
+  each enemy (⚔ attack, ↑ buff, 🛡 defend, ☠ hex) before you commit.
+  Click a card or press 1–9; click an enemy to aim. `E` ends the turn.
+- **Statuses:** 🔥 Burn and ☠ Poison tick at turn start, ◎ Vulnerable
+  takes +50% attack damage, Weak deals −25%, 🛡 Block absorbs and fades.
+- **The climb:** a branching map of battles, elites (relics), shops,
+  rest sites, events and treasure, ending at the boss. After each fight
+  add 1 of 3 cards — or skip to keep the deck lean.
 
-Static files, no build step, no network: serve `game/` with any static
-server, or `node serve.ts` and open the printed address. Desktop Chrome,
-keyboard + mouse. All art is inline SVG and all sound is synthesized
-WebAudio — there are no external assets.
+25 original cards, 11 enemies with readable intent patterns, 6 relics,
+synthesized sound, and hand-drawn SVG art throughout.
 
-## What's in the repo
+## Layout
 
-- `game/index.html` + `game/src/*.js` — the game, split by job:
-  `config` (seeded RNG), `cards` / `enemies` / `events` (content as data),
-  `map` (branching tower), `state` (the run), `combat` (turn rules),
-  `art` (SVG creatures and card emblems), `cards-ui` / `combat-ui` /
-  `screens` (HTML builders), `render` (painting + flow), `input`,
-  `audio`, `shots` (screenshot scenes), `main` (bootstrap).
-- `screenshots/` — four real renders of the game (combat cover, map,
-  elite reward draft, boss fight).
-- `main.ts` — the hand-in program: copies `game/` + `screenshots/` to
-  `/output` (`MAKEFUN_OUTPUT_DIR` locally) and writes `dossier.json` via
-  the kit's `vendor/makefun-game.ts`.
-- `shots.mjs` / `shots.json` — recapture the screenshots headlessly.
-- `LICENSE` — MIT.
+- `game/` — the playable game as static files (`index.html` + `src/`)
+  - `src/cards.js` card pool and relics · `src/enemies.js` enemy roster
+  - `src/combat.js` combat engine and screen · `src/screens.js` map,
+    reward, shop, rest, event and end screens
+  - `src/art.js` all SVG artwork · `src/state.js` run state and map
+    generation · `src/audio.js` WebAudio synth · `src/main.js` boot/input
+- `main.ts` — copies `game/` and `screenshots/` to `/output` and writes
+  `dossier.json` via `vendor/makefun-game.ts` (Node 22, stdlib only)
+- `screenshots/` — real renders of the game (`?shot=combat|map|reward|boss`)
+
+## License
+
+MIT — see `LICENSE`.
